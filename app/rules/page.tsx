@@ -1,7 +1,6 @@
 'use client'
 
 import { useState } from 'react'
-import { ShieldCheck } from 'lucide-react'
 
 import { SiteHeader } from '@/components/site-header'
 import { cn } from '@/lib/utils'
@@ -188,11 +187,6 @@ export default function RulesPage() {
       <SiteHeader />
       <main className="min-h-[calc(100vh-3.5rem)]">
         <div className="mx-auto max-w-5xl px-4 pt-4 md:px-6 lg:px-8">
-          <div className="mb-3 flex items-center gap-2 border-b border-slate-400/20 pb-2 text-xs font-semibold uppercase tracking-[0.2em] text-slate-300/80">
-            <ShieldCheck className="size-3.5" />
-            <span>Rules</span>
-          </div>
-
           <div className="rounded-2xl border border-slate-400/20 bg-gradient-to-br from-[#101d31] via-[#071226] to-[#030711] p-4 shadow-[0_18px_40px_rgba(0,0,0,0.45)] md:p-6">
             <div className="mb-4 grid grid-cols-2 gap-2">
               {tabs.map((tab) => {

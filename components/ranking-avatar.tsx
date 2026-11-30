@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import { SkinViewer } from 'skinview3d'
-import { getCrafatarSkinUrl, resolveMinecraftUuid } from '@/lib/crafatar'
+import { resolveMinecraftSkinUrl } from '@/lib/minecraft-skin'
 
 export function RankingAvatar({ playerName }: { playerName: string }) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -50,10 +50,10 @@ export function RankingAvatar({ playerName }: { playerName: string }) {
     viewer.zoom = 3
     viewer.controls.update()
 
-    void resolveMinecraftUuid(playerName, controller.signal)
-      .then((uuid) => {
+    void resolveMinecraftSkinUrl(playerName, controller.signal)
+      .then((skinUrl) => {
         if (disposed) return
-        return viewer.loadSkin(getCrafatarSkinUrl(uuid), { model: 'auto-detect' })
+        return viewer.loadSkin(skinUrl, { model: 'auto-detect' })
       })
       .then(() => {
         if (!disposed) setIsLoaded(true)

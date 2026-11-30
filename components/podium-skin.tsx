@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { FunctionAnimation, SkinViewer } from 'skinview3d'
-import { getCrafatarSkinUrl, resolveMinecraftUuid } from '@/lib/crafatar'
+import { resolveMinecraftSkinUrl } from '@/lib/minecraft-skin'
 
 export function PodiumSkin({ playerName }: { playerName: string }) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -82,8 +82,11 @@ export function PodiumSkin({ playerName }: { playerName: string }) {
       }
     })
 
-    void resolveMinecraftUuid(playerName, controller.signal)
-      .then((uuid) => viewer.loadSkin(getCrafatarSkinUrl(uuid), { model: 'auto-detect' }))
+    void resolveMinecraftSkinUrl(playerName, controller.signal)
+      .then((skinUrl) => {
+        if (disposed) return
+        return viewer.loadSkin(skinUrl, { model: 'auto-detect' })
+      })
       .catch((error: unknown) => {
         if (!disposed && !(error instanceof DOMException && error.name === 'AbortError')) {
           console.error(`Failed to load the Minecraft skin for ${playerName}:`, error)

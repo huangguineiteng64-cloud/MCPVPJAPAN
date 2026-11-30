@@ -2,13 +2,15 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
-import { ChevronsUp, Trophy } from 'lucide-react'
+import { Trophy } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { isReferenceRankings, type ReferenceRankings } from '@/lib/reference-rankings'
 import { MinecraftSkin } from '@/components/minecraft-skin'
-import { RankingAvatar } from '@/components/ranking-avatar'
+import styles from './tier-list.module.css'
 
 type Mode = { id: string; label: string; icon: string }
 type VanillaRanking = { name: string; rank: number; tier?: string }
+type KitRankingPlayer = { name: string; rank: number; tier: string }
 const rankingRefreshInterval = 30_000
 
 const modes: Mode[] = [
@@ -56,6 +58,37 @@ function getTierLevel(tier?: string) {
   return match ? Number(match[1]) : null
 }
 
+function getTierOrder(tier?: string) {
+  const match = tier?.match(/^(HT|LT)([1-5])$/i)
+  if (!match) return null
+
+  return (Number(match[2]) - 1) * 2 + (match[1].toUpperCase() === 'HT' ? 0 : 1)
+}
+
+function getTopTierKits(kits: Mode[], tiers?: Record<string, string>) {
+  return kits
+    .flatMap((kit, index) => {
+      const tier = tiers?.[kit.id]
+      const order = getTierOrder(tier)
+      return tier && order !== null ? [{ kit, tier, order, index }] : []
+    })
+    .sort((first, second) => first.order - second.order || first.index - second.index)
+    .slice(0, 8)
+}
+
+function getTierBadgeClass(tier?: string) {
+  switch (getTierLevel(tier)) {
+    case 1:
+      return 'bg-amber-500/20 text-amber-300'
+    case 2:
+      return 'bg-slate-300/20 text-slate-200'
+    case 3:
+      return 'bg-amber-900/50 text-amber-300'
+    default:
+      return 'bg-slate-700/50 text-slate-300'
+  }
+}
+
 function preserveKnownTiers(ranking: VanillaRanking[], previousRanking: VanillaRanking[]) {
   const previousByName = new Map(previousRanking.map((player) => [player.name, player]))
   const updatedRanking: VanillaRanking[] = ranking.map((player) => ({
@@ -74,15 +107,23 @@ function preserveKnownTiers(ranking: VanillaRanking[], previousRanking: VanillaR
 export function TierList({
   vanillaRanking: initialVanillaRanking,
   initialIsStale,
+  initialReferenceRankings,
+  initialReferenceRankingsAreStale,
 }: {
   vanillaRanking: VanillaRanking[]
   initialIsStale: boolean
+  initialReferenceRankings: ReferenceRankings
+  initialReferenceRankingsAreStale: boolean
 }) {
   const [vanillaRanking, setVanillaRanking] = useState(initialVanillaRanking)
+  const [referenceRankings, setReferenceRankings] = useState(initialReferenceRankings)
   const vanillaRankingRef = useRef(initialVanillaRanking)
   const [rankingRefreshFailed, setRankingRefreshFailed] = useState(initialIsStale)
-  const [activeSummary, setActiveSummary] = useState('overall')
-  const [activeKit, setActiveKit] = useState('vanilla')
+  const [referenceRankingRefreshFailed, setReferenceRankingRefreshFailed] = useState(
+    initialReferenceRankingsAreStale,
+  )
+  const [activeSummary, setActiveSummary] = useState('java-overall')
+  const [activeKit, setActiveKit] = useState('java-overall')
 
   const updateVanillaRanking = (ranking: VanillaRanking[]) => {
     vanillaRankingRef.current = ranking
@@ -91,6 +132,7 @@ export function TierList({
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
+    let referenceTimer: ReturnType<typeof setTimeout>
     let disposed = false
     const cacheKey = 'vanilla-ranking-cache'
 
@@ -131,6 +173,28 @@ export function TierList({
       }
     }
 
+    const refreshReferenceRankings = async () => {
+      try {
+        const response = await fetch('/api/reference-rankings', { cache: 'no-store' })
+        if (!response.ok) throw new Error(`Reference ranking refresh failed with HTTP ${response.status}`)
+
+        const data: unknown = await response.json()
+        if (!isReferenceRankings(data)) throw new Error('Invalid reference ranking response')
+
+        if (!disposed) {
+          setReferenceRankings(data)
+          setReferenceRankingRefreshFailed(false)
+        }
+      } catch (error) {
+        if (!disposed) {
+          console.error('Failed to refresh reference rankings:', error)
+          setReferenceRankingRefreshFailed(true)
+        }
+      } finally {
+        if (!disposed) referenceTimer = setTimeout(refreshReferenceRankings, rankingRefreshInterval)
+      }
+    }
+
     try {
       const cachedData = window.localStorage.getItem(cacheKey)
       if (cachedData) {
@@ -154,10 +218,12 @@ export function TierList({
     }
 
     void refreshRanking()
+    void refreshReferenceRankings()
 
     return () => {
       disposed = true
       clearTimeout(timer)
+      clearTimeout(referenceTimer)
     }
   }, [])
 
@@ -174,8 +240,46 @@ export function TierList({
     activeMode.id in summaryKitModes
       ? summaryKitModes[activeMode.id as keyof typeof summaryKitModes]
       : null
-  const summaryKitRows = activeSummaryKits ? Math.ceil(activeSummaryKits.length / 8) : 0
-  const firstVanillaTier = vanillaRanking.find((player) => player.rank === 1)?.tier || 'HT1'
+  const activeRanking =
+    activeMode.id === 'java-overall'
+      ? referenceRankings.java
+      : activeMode.id === 'bedrock-overall'
+        ? referenceRankings.bedrock
+        : referenceRankings.overall
+  const rankingByRank = new Map(activeRanking.map((player) => [player.rank, player]))
+  const rankingRowCount = Math.max(100, ...activeRanking.map((player) => player.rank))
+  const kitRankingSource = bedrockOnlyModeIds.includes(activeMode.id)
+    ? referenceRankings.bedrock
+    : referenceRankings.java
+  const rankedKitPlayers = kitRankingSource
+    .flatMap((player) => {
+      const tier = player.tiers[activeMode.id]
+      if (!tier || getTierLevel(tier) === null) return []
+
+      return [
+        {
+          name: player.name,
+          tier,
+          points: player.kitPoints[activeMode.id] ?? 0,
+          overallRank: player.rank,
+        },
+      ]
+    })
+    .sort(
+      (first, second) =>
+        second.points - first.points ||
+        first.overallRank - second.overallRank ||
+        first.name.localeCompare(second.name),
+    )
+    .map(({ name, tier }, index) => ({ name, tier, rank: index + 1 }))
+  const activeKitPlayers: KitRankingPlayer[] =
+    activeMode.id === 'vanilla' && rankedKitPlayers.length === 0
+      ? vanillaRanking.flatMap((player) =>
+          player.tier && getTierLevel(player.tier) !== null
+            ? [{ name: player.name, rank: player.rank, tier: player.tier }]
+            : [],
+        )
+      : rankedKitPlayers
 
   const regularModes = (() => {
     if (activeSummary === 'java-overall') {
@@ -300,29 +404,31 @@ export function TierList({
             )}
           >
             <div className="space-y-0">
-              {Array.from({ length: 100 }, (_, index) => index + 1).map((rank) => (
+              {Array.from({ length: rankingRowCount }, (_, index) => index + 1).map((rank) => (
                 <div
                   key={rank}
-                  style={activeSummaryKits ? { height: `${summaryKitRows * 48 + 2.5}px` } : undefined}
                   className={cn(
                     'relative z-0 overflow-visible transition-transform duration-150 ease-out hover:z-10 hover:scale-[1.03] active:z-10 active:scale-[1.03]',
-                    activeSummaryKits ? 'sm:!h-[50.5px]' : 'h-[50.5px]',
+                    activeSummaryKits ? styles.summaryRow : 'h-[50.5px]',
                   )}
                 >
                   <div
-                    style={activeSummaryKits ? { height: `${summaryKitRows * 48}px` } : undefined}
-                    className={cn('overflow-hidden rounded-lg', activeSummaryKits ? 'sm:!h-12' : 'h-12')}
+                    className={cn(
+                      'overflow-hidden rounded-lg',
+                      activeSummaryKits ? styles.summaryRowContent : 'h-12',
+                    )}
                   >
                     <div
                       className={cn(
                         'relative flex items-start overflow-hidden rounded-none bg-[#14233a]/95 text-foreground shadow-sm sm:items-center',
-                        activeSummaryKits ? 'top-0 h-full flex-wrap sm:top-[-10px] sm:h-[68px] sm:flex-nowrap' : 'top-[-10px] h-[68px]',
+                        activeSummaryKits ? styles.summaryRowBackground : 'top-[-10px] h-[68px]',
                       )}
                     >
                       <div className={activeSummaryKits ? 'relative flex h-12 min-w-0 flex-1 sm:static sm:h-full sm:w-auto sm:flex-none' : 'contents'}>
                         <div
                           className={cn(
-                            'relative z-[1] h-full w-36 shrink-0 [clip-path:polygon(0_0,100%_0,80%_100%,0_100%)] sm:w-48',
+                            'relative z-[1] h-full shrink-0 [clip-path:polygon(0_0,100%_0,80%_100%,0_100%)]',
+                            activeSummaryKits ? styles.summaryRankPanel : 'w-36 sm:w-48',
                             rank === 1 && 'bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400',
                             rank === 2 && 'bg-gradient-to-r from-slate-300 via-gray-200 to-slate-400',
                             rank === 3 && 'bg-gradient-to-r from-amber-700 via-orange-500 to-amber-800',
@@ -332,14 +438,22 @@ export function TierList({
                           <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-2xl font-black italic text-white drop-shadow-[0_2px_2px_rgba(0,0,0,0.75)] sm:text-4xl">
                             {rank}.
                           </span>
-                          {rank === 1 && (
-                            <span className="absolute left-8 top-0.5 z-10 sm:left-16">
-                              <MinecraftSkin />
+                          {rankingByRank.has(rank) && (
+                            <span
+                              className={cn(
+                                'absolute z-10',
+                                activeSummaryKits && styles.summarySkinPosition,
+                              )}
+                            >
+                              <MinecraftSkin
+                                playerName={rankingByRank.get(rank)?.name ?? ''}
+                                lazy
+                              />
                             </span>
                           )}
                         </div>
                         <div className={cn('z-[1] min-w-0', activeSummaryKits ? 'flex-1 sm:w-40 sm:shrink-0 sm:flex-none' : 'flex-1')}>
-                          {rank === 1 && (
+                          {rankingByRank.has(rank) && (
                             <div
                               className={cn(
                                 activeSummaryKits
@@ -348,38 +462,39 @@ export function TierList({
                               )}
                             >
                               <span className="truncate pl-2 text-[9px] font-bold text-slate-100 sm:text-sm">
-                                gmm_youtube
+                                {rankingByRank.get(rank)?.name}
                               </span>
                             </div>
                           )}
                         </div>
                       </div>
                       {activeSummaryKits && (
-                        <div className="ml-auto grid h-auto w-48 shrink-0 grid-cols-8 sm:ml-0 sm:flex sm:h-full sm:w-auto">
-                          {activeSummaryKits.map((kit) => (
+                        <div className="ml-auto grid h-28 w-48 shrink-0 grid-cols-4 sm:ml-0 sm:flex sm:h-full sm:w-auto">
+                          {getTopTierKits(
+                            activeSummaryKits,
+                            rankingByRank.get(rank)?.tiers,
+                          ).map(({ kit, tier }) => (
                             <div
                               key={kit.id}
-                              title={kit.label}
-                              className="flex h-12 w-full flex-col items-center justify-center gap-0.5 sm:h-full sm:w-12 sm:shrink-0 sm:gap-1"
+                              title={`${kit.label}: ${tier}`}
+                              className="flex h-14 w-full flex-col items-center justify-center gap-0.5 sm:h-full sm:w-12 sm:shrink-0 sm:gap-1"
                             >
-                              <span className="flex size-[22px] items-center justify-center rounded-full border border-slate-600 bg-[#081327] sm:size-7">
+                              <span className="flex size-8 items-center justify-center rounded-full border border-slate-600 bg-[#081327] sm:size-9">
                                 <Image
                                   src={`/icons/${kit.icon}.png`}
                                   alt={kit.label}
-                                  width={16}
-                                  height={16}
-                                  className="size-4 object-contain sm:size-5"
+                                  width={32}
+                                  height={32}
+                                  className="size-6 object-contain sm:size-7"
                                 />
                               </span>
                               <span
                                 className={cn(
-                                  'flex h-4 min-w-6 items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none sm:min-w-8 sm:text-[10px]',
-                                  kit.id === 'vanilla'
-                                    ? 'bg-amber-500/20 text-amber-300'
-                                    : 'bg-[#26364d] text-slate-300',
+                                  'flex h-5 min-w-9 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none sm:h-6 sm:min-w-12 sm:text-sm',
+                                  getTierBadgeClass(tier),
                                 )}
                               >
-                                {rank === 1 && kit.id === 'vanilla' ? firstVanillaTier : ''}
+                                {tier}
                               </span>
                             </div>
                           ))}
@@ -413,12 +528,9 @@ export function TierList({
           <div className="overflow-x-auto lg:max-h-[60vh] lg:overflow-y-auto lg:overscroll-contain">
             <div className="grid min-w-[900px] grid-cols-5 gap-2">
               {tierColumns.map((column) => {
-                const players =
-                  activeMode.id === 'vanilla'
-                    ? vanillaRanking
-                        .filter((player) => getTierLevel(player.tier) === column.level)
-                        .sort((first, second) => first.rank - second.rank)
-                    : []
+                const players = activeKitPlayers.filter(
+                  (player) => getTierLevel(player.tier) === column.level,
+                )
 
                 return (
                   <section
@@ -443,13 +555,30 @@ export function TierList({
                       {players.map((player) => (
                         <div
                           key={`${player.name}-${player.rank}`}
-                          className="flex h-12 min-w-0 items-center gap-1 border-l-2 border-slate-400/50 bg-[#172740]/90 px-1 sm:gap-2 sm:px-3"
+                          className={cn(
+                            styles.kitPlayerRow,
+                            'flex min-w-0 items-center gap-1 border-l-2 border-slate-400/50 bg-[#172740]/90 px-1 sm:gap-2 sm:px-2',
+                          )}
                         >
-                          <RankingAvatar playerName={player.name} />
-                          <span className="min-w-0 flex-1 truncate text-[8px] font-medium text-white sm:text-[10px]">
-                            {player.name}
-                          </span>
-                          <ChevronsUp className="hidden size-5 shrink-0 text-slate-500 sm:block" aria-hidden="true" />
+                          <MinecraftSkin playerName={player.name} lazy size="kit" />
+                          <div className="flex min-w-0 flex-1 flex-col justify-center gap-1">
+                            <span className="min-w-0 truncate text-[9px] font-medium text-white sm:text-[10px]">
+                              {player.name}
+                            </span>
+                            <div className="flex min-w-0 items-center justify-between gap-1">
+                              <span className="text-xs font-bold text-slate-300 sm:text-sm">
+                                {player.rank}.
+                              </span>
+                              <span
+                                className={cn(
+                                  'flex h-5 min-w-8 shrink-0 items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none sm:h-6 sm:min-w-10 sm:text-xs',
+                                  getTierBadgeClass(player.tier),
+                                )}
+                              >
+                                {player.tier}
+                              </span>
+                            </div>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -460,11 +589,15 @@ export function TierList({
           </div>
         )}
 
-        {activeMode.id === 'vanilla' && (
+        {(activeMode.id === 'vanilla' || showsRankingList) && (
           <p className="mt-3 text-right text-xs text-muted-foreground" aria-live="polite">
-            {rankingRefreshFailed
-              ? 'APIの確認に失敗しました。30秒後に再試行します。'
-              : 'ランキングを30秒ごとに自動確認中'}
+            {showsRankingList
+              ? referenceRankingRefreshFailed
+                ? '参考サイトのランキング取得に失敗しました。30秒後に再試行します。'
+                : 'ランキングを30秒ごとに自動確認中'
+              : rankingRefreshFailed
+                ? 'APIの確認に失敗しました。30秒後に再試行します。'
+                : 'ランキングを30秒ごとに自動確認中'}
           </p>
         )}
       </div>
