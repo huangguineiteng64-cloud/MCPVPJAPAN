@@ -72,10 +72,7 @@ export default async function PlayerPage({
             </div>
           </section>
 
-          <section aria-labelledby="player-tiers" className="mt-6">
-            <h2 id="player-tiers" className="mb-2 text-lg font-medium text-slate-300">
-              TIERS
-            </h2>
+          <section className="mt-6">
             <div className="grid grid-cols-4 gap-2 rounded-lg border border-slate-700 bg-slate-950/25 p-3">
               <div className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg bg-slate-800/45 p-2">
                 <span className="grid size-8 place-items-center rounded-full border border-slate-700 bg-slate-950/80">

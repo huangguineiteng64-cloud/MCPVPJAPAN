@@ -74,8 +74,8 @@ export function SiteHeader() {
         </div>
       </div>
 
-      <div className="border-t border-white/[0.06] bg-[#030a27]/70 px-4 py-3">
-        <div className="mx-auto max-w-md">
+      <div className="border-t border-white/[0.06] bg-[#030a27]/70 px-4 pb-3 pt-2">
+        <div className="mx-auto mt-1 max-w-md">
           <PlayerSearch />
         </div>
       </div>

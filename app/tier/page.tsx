@@ -1,8 +1,7 @@
-import { Swords } from 'lucide-react'
-
 import { SiteHeader } from '@/components/site-header'
 import { TierList } from '@/components/tier-list'
 import { fetchRanking, type RankingPlayer } from '@/lib/ranking-api'
+import { fetchReferenceRankings, type ReferenceRankings } from '@/lib/reference-rankings'
 import { knownTieredPlayers } from '@/lib/tiered-players'
 
 async function getVanillaRanking(): Promise<{ ranking: RankingPlayer[]; isStale: boolean }> {
@@ -17,19 +16,38 @@ async function getVanillaRanking(): Promise<{ ranking: RankingPlayer[]; isStale:
   }
 }
 
+async function getReferenceRankings(): Promise<{
+  rankings: ReferenceRankings
+  isStale: boolean
+}> {
+  try {
+    return { rankings: await fetchReferenceRankings(), isStale: false }
+  } catch (error) {
+    console.error('Failed to load reference rankings:', error)
+    return {
+      rankings: { overall: [], java: [], bedrock: [] },
+      isStale: true,
+    }
+  }
+}
+
 export default async function TierPage() {
-  const { ranking: vanillaRanking, isStale } = await getVanillaRanking()
+  const [{ ranking: vanillaRanking, isStale }, referenceRanking] = await Promise.all([
+    getVanillaRanking(),
+    getReferenceRankings(),
+  ])
 
   return (
     <>
       <SiteHeader />
       <main className="min-h-[calc(100vh-3.5rem)]">
         <div className="mx-auto max-w-7xl px-4 pt-4 md:px-6 lg:px-8">
-          <div className="mb-3 flex items-center gap-2 border-b border-slate-400/20 pb-2 text-xs font-semibold uppercase tracking-[0.2em] text-slate-300/80">
-            <Swords className="size-3.5" />
-            <span>Tier</span>
-          </div>
-          <TierList vanillaRanking={vanillaRanking} initialIsStale={isStale} />
+          <TierList
+            vanillaRanking={vanillaRanking}
+            initialIsStale={isStale}
+            initialReferenceRankings={referenceRanking.rankings}
+            initialReferenceRankingsAreStale={referenceRanking.isStale}
+          />
         </div>
       </main>
     </>

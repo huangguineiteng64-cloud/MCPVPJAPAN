@@ -1,0 +1,77 @@
+.summaryRow {
+  height: 114px;
+}
+
+.summaryRowContent {
+  height: 112px;
+}
+
+.summaryRowBackground {
+  top: 0;
+  height: 100%;
+  flex-wrap: wrap;
+}
+
+.summaryRankPanel {
+  width: 144px;
+}
+
+.summarySkinPosition {
+  left: 32px;
+  top: 2px;
+}
+
+.kitPlayerRow {
+  height: 72px;
+}
+
+@media (min-width: 640px) {
+  .summaryRow {
+    height: 98px;
+  }
+
+  .summaryRowContent,
+  .summaryRowBackground {
+    height: 96px;
+  }
+
+  .summaryRowBackground {
+    top: -10px;
+    flex-wrap: nowrap;
+  }
+
+  .summaryRankPanel {
+    width: 192px;
+  }
+
+  .summarySkinPosition {
+    left: 48px;
+  }
+
+  .kitPlayerRow {
+    height: 88px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .summaryRow {
+    height: 122px;
+  }
+
+  .summaryRowContent,
+  .summaryRowBackground {
+    height: 120px;
+  }
+
+  .summaryRankPanel {
+    width: 240px;
+  }
+
+  .summarySkinPosition {
+    left: 56px;
+  }
+
+  .kitPlayerRow {
+    height: 100px;
+  }
+}
